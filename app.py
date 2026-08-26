@@ -33,7 +33,7 @@ if "messages" not in st.session_state:
 if "chat" not in st.session_state:
     # On utilise Gemini 1.5 Flash, très performant pour le Function Calling
     model = genai.GenerativeModel(
-        model_name='gemini-2.5-flash',
+        model_name='gemini-3.6-flash',
         tools=[search_read_records, check_user_groups],
         system_instruction=SYSTEM_PROMPT
     )
