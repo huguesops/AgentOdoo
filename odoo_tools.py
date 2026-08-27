@@ -123,33 +123,33 @@ def create_custom_field(model_name: str, field_name: str, field_label: str, fiel
 def analyze_custom_module(module_name: str) -> str:
     """
     Analyse l'empreinte d'un module dans la base de données Odoo.
-    Détecte les modèles créés, les vues modifiées, les champs ajoutés et les règles de sécurité.
     """
     try:
         uid, models, db, password = get_odoo_connection()
         
-        # 1. Vérifier si le module existe et récupérer ses infos de base
+        # Utilisation de 'ilike' pour tolérer les erreurs de nommage de l'IA
         module_info = models.execute_kw(db, uid, password, 'ir.module.module', 'search_read', 
-                                        [[['name', '=', module_name]]], 
-                                        {'fields': ['state', 'shortdesc', 'author', 'version'], 'limit': 1})
+                                        [[['name', 'ilike', module_name]]], 
+                                        {'fields': ['name', 'state', 'shortdesc', 'author', 'version'], 'limit': 1})
         
         if not module_info:
-            return f"Le module '{module_name}' est introuvable sur cette instance."
+            return f"Aucun module contenant '{module_name}' n'a été trouvé sur l'instance."
         
         mod = module_info[0]
-        report = f"📊 Analyse du module : {module_name} ({mod['shortdesc']})\n"
-        report += f"Auteur : {mod['author']} | Version : {mod['version']} | État : {mod['state']}\n"
+        exact_module_name = mod['name'] # On récupère le VRAI nom technique trouvé
         
-        # 2. Lire la table ir.model.data pour voir tout ce que le module a installé
-        domain = [['module', '=', module_name]]
+        report = f"📊 Analyse du module : {exact_module_name} ({mod.get('shortdesc', '')})\n"
+        report += f"Auteur : {mod.get('author', '')} | Version : {mod.get('version', '')} | État : {mod.get('state', '')}\n"
+        
+        # On utilise le vrai nom exact pour chercher l'empreinte
+        domain = [['module', '=', exact_module_name]]
         records = models.execute_kw(db, uid, password, 'ir.model.data', 'search_read', 
                                     [domain], 
                                     {'fields': ['model', 'name']})
         
         if not records:
-            return report + "\nAucun enregistrement de structure lié à ce module. (Il ne contient peut-être que du code Python ou n'a jamais été installé)."
+            return report + "\nAucun enregistrement de structure lié à ce module."
             
-        # 3. Grouper les résultats par type d'objet Odoo
         footprint = {}
         for rec in records:
             m_type = rec['model']
@@ -173,7 +173,6 @@ def analyze_custom_module(module_name: str) -> str:
             readable_name = translations.get(m_type, m_type)
             report += f"- {readable_name} : {count}\n"
             
-        # 4. Extraire le nom des modèles spécifiques créés
         if 'ir.model' in footprint:
             model_records = [r['name'] for r in records if r['model'] == 'ir.model']
             report += f"\n💡 Détail des modèles créés : {', '.join(model_records)}\n"
