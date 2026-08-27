@@ -89,3 +89,96 @@ def check_user_groups(user_id: int) -> str:
         return str(result)
     except Exception as e:
         return f"Erreur lors de l'inspection de l'utilisateur : {str(e)}"
+
+def create_custom_field(model_name: str, field_name: str, field_label: str, field_type: str) -> str:
+    """
+    Crée un nouveau champ personnalisé dans Odoo (équivalent de l'ajout d'un champ via Studio).
+    """
+    if not field_name.startswith('x_'):
+        return "Erreur : Les champs personnalisés doivent obligatoirement commencer par 'x_'."
+        
+    try:
+        uid, models, db, password = get_odoo_connection()
+        
+        # 1. Trouver l'ID du modèle cible
+        model_ids = models.execute_kw(db, uid, password, 'ir.model', 'search', [[['model', '=', model_name]]])
+        if not model_ids:
+            return f"Erreur : Le modèle {model_name} n'existe pas."
+            
+        # 2. Créer le champ
+        field_data = {
+            'name': field_name,
+            'field_description': field_label,
+            'model_id': model_ids[0],
+            'ttype': field_type,
+            'state': 'manual' # Indique que c'est un champ créé manuellement (comme Studio)
+        }
+        
+        new_field_id = models.execute_kw(db, uid, password, 'ir.model.fields', 'create', [field_data])
+        return f"Succès ! Le champ {field_name} ({field_label}) a été créé avec l'ID {new_field_id} sur le modèle {model_name}. Note: Il doit maintenant être ajouté à une vue (ir.ui.view) pour être visible dans l'interface."
+        
+    except Exception as e:
+        return f"Erreur lors de la création du champ : {str(e)}"
+
+def analyze_custom_module(module_name: str) -> str:
+    """
+    Analyse l'empreinte d'un module dans la base de données Odoo.
+    Détecte les modèles créés, les vues modifiées, les champs ajoutés et les règles de sécurité.
+    """
+    try:
+        uid, models, db, password = get_odoo_connection()
+        
+        # 1. Vérifier si le module existe et récupérer ses infos de base
+        module_info = models.execute_kw(db, uid, password, 'ir.module.module', 'search_read', 
+                                        [[['name', '=', module_name]]], 
+                                        {'fields': ['state', 'shortdesc', 'author', 'version'], 'limit': 1})
+        
+        if not module_info:
+            return f"Le module '{module_name}' est introuvable sur cette instance."
+        
+        mod = module_info[0]
+        report = f"📊 Analyse du module : {module_name} ({mod['shortdesc']})\n"
+        report += f"Auteur : {mod['author']} | Version : {mod['version']} | État : {mod['state']}\n"
+        
+        # 2. Lire la table ir.model.data pour voir tout ce que le module a installé
+        domain = [['module', '=', module_name]]
+        records = models.execute_kw(db, uid, password, 'ir.model.data', 'search_read', 
+                                    [domain], 
+                                    {'fields': ['model', 'name']})
+        
+        if not records:
+            return report + "\nAucun enregistrement de structure lié à ce module. (Il ne contient peut-être que du code Python ou n'a jamais été installé)."
+            
+        # 3. Grouper les résultats par type d'objet Odoo
+        footprint = {}
+        for rec in records:
+            m_type = rec['model']
+            if m_type not in footprint:
+                footprint[m_type] = 0
+            footprint[m_type] += 1
+            
+        report += "\n--- Empreinte dans la base de données ---\n"
+        
+        translations = {
+            'ir.model': 'Nouveaux Modèles (Tables)',
+            'ir.model.fields': 'Nouveaux Champs (Colonnes)',
+            'ir.ui.view': 'Vues (Écrans/Interfaces/Héritages)',
+            'ir.actions.act_window': 'Actions de Fenêtres',
+            'ir.ui.menu': 'Menus de Navigation',
+            'ir.model.access': 'Règles de Sécurité (ACL)',
+            'ir.rule': 'Règles d\'Enregistrement (Record Rules)'
+        }
+        
+        for m_type, count in footprint.items():
+            readable_name = translations.get(m_type, m_type)
+            report += f"- {readable_name} : {count}\n"
+            
+        # 4. Extraire le nom des modèles spécifiques créés
+        if 'ir.model' in footprint:
+            model_records = [r['name'] for r in records if r['model'] == 'ir.model']
+            report += f"\n💡 Détail des modèles créés : {', '.join(model_records)}\n"
+            
+        return report
+        
+    except Exception as e:
+        return f"Erreur lors de l'analyse du module {module_name} : {str(e)}"
