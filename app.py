@@ -24,7 +24,7 @@ client = OpenAI(
   api_key=st.secrets["OPENROUTER_API_KEY"],
 )
 
-MODEL_NAME = "google/gemini-1.5-flash" 
+MODEL_NAME = "z-ai/glm-5.3-flash" 
 
 SYSTEM_PROMPT = """
 Tu es un architecte technique et administrateur Odoo expert doté de capacités de vision par ordinateur.
