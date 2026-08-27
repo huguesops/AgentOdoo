@@ -24,7 +24,7 @@ client = OpenAI(
   api_key=st.secrets["OPENROUTER_API_KEY"],
 )
 
-MODEL_NAME = "z-ai/glm-5.3-flash" 
+MODEL_NAME = "google/gemini-1.5-flash" 
 
 SYSTEM_PROMPT = """
 Tu es un architecte technique et administrateur Odoo expert doté de capacités de vision par ordinateur.
@@ -202,7 +202,8 @@ if prompt or uploaded_file:
             response_message = response.choices[0].message
             
             while response_message.tool_calls:
-                st.session_state.api_messages.append(response_message)
+                # model_dump() garantit un JSON propre pour OpenRouter
+                st.session_state.api_messages.append(response_message.model_dump(exclude_unset=True))
                 
                 for tool_call in response_message.tool_calls:
                     function_name = tool_call.function.name
@@ -236,7 +237,11 @@ if prompt or uploaded_file:
                 )
                 response_message = response.choices[0].message
 
+            # Sécurité si l'IA renvoie un contenu vide après l'outil
             final_text = response_message.content
+            if not final_text:
+                final_text = "*(L'outil a été exécuté, mais l'IA n'a pas formulé de commentaire final. Regardez l'historique ou demandez un résumé).* "
+                
             status_text.empty()
             st.markdown(final_text)
             
